@@ -8,7 +8,19 @@ Once the 1.1.0 Worker is deployed, add Operator Powers as a [custom remote conne
 https://operator-powers.nahiddotai.workers.dev/mcp
 ```
 
-On a Claude plan and client that support [Skills over MCP](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more), connect and ask Claude to use Start Here from Operator Powers. For a quick test, ask it to turn meeting notes you supply into decisions and next actions using Meeting Miner. Claude Code shows connector skills under the server's prefix. Team availability depends on your organization's settings.
+On a Claude plan and client that support [Skills over MCP](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more), connect and ask Claude to use Start Here from Operator Powers. For a quick test, ask it to turn meeting notes you supply into decisions and next actions using Meeting Miner. Team availability depends on your organization's settings.
+
+## Connect directly in Claude Code
+
+For a local Code tab session, register the URL as a Claude Code HTTP server from Terminal. Desktop reads the same user-level configuration as the Claude Code CLI.
+
+```sh
+claude mcp add --transport http --scope user operator-powers https://operator-powers.nahiddotai.workers.dev/mcp
+```
+
+Start a fresh local Code session with a model that [supports MCP skills](https://code.claude.com/docs/en/mcp#where-mcp-skills-are-supported). Open `/mcp` and check that the server shows protocol `2026-07-28`. Try `/operator-powers:plain-ai-explainer`.
+
+Anthropic documents that account connectors delivered by Desktop can expose tools without MCP skills in the Code tab. It also documents beta restrictions for some connectors. [How Desktop delivers connectors](https://code.claude.com/docs/en/mcp#how-connectors-reach-claude-code) · [Troubleshoot MCP skills](https://code.claude.com/docs/en/mcp#troubleshoot-mcp-skills)
 
 ## Install the Claude Code plugin
 

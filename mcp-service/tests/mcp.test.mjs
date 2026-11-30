@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -103,6 +104,73 @@ after(async () => {
     await worker?.dispose();
   } finally {
     rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("raw Streamable HTTP advertises skills and keeps the legacy handshake compatible", async () => {
+  const revision = "2026-07-28";
+  const extension = "io.modelcontextprotocol/skills";
+  const clientInfo = { name: "wire-probe", version: "1.0.0" };
+  const meta = {
+    "io.modelcontextprotocol/protocolVersion": revision,
+    "io.modelcontextprotocol/clientCapabilities": {},
+  };
+  let id = 0;
+
+  async function rpc(method, params, headers = {}) {
+    const response = await worker.dispatchFetch(url, {
+      method: "POST",
+      headers: { accept: "application/json, text/event-stream", "content-type": "application/json", ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
+    });
+    const body = await response.text();
+    const message = response.headers.get("content-type")?.includes("text/event-stream")
+      ? body.split(/\r?\n/).find((line) => line.startsWith("data: "))?.slice(6)
+      : body;
+    const json = JSON.parse(message);
+    assert.equal(json.id, id);
+    return { status: response.status, ...json };
+  }
+
+  function modernRpc(method, params = {}) {
+    return rpc(method, { ...params, _meta: meta }, {
+      "MCP-Protocol-Version": revision,
+      "Mcp-Method": method,
+      ...(method === "resources/read" ? { "Mcp-Name": params.uri } : {}),
+    });
+  }
+
+  const discover = await modernRpc("server/discover");
+  assert.equal(discover.status, 200, JSON.stringify(discover.error));
+  assert.ok(discover.result.supportedVersions.includes(revision));
+  assert.ok(discover.result.capabilities.resources);
+  assert.deepEqual(discover.result.capabilities.extensions[extension], { directoryRead: true });
+
+  const listing = await modernRpc("skills/list");
+  assert.equal(listing.status, 200);
+  assert.equal(listing.result.skills.length, catalogue.powers.length);
+  const uri = "skill://plain-ai-explainer/SKILL.md";
+  const skill = listing.result.skills.find((entry) => entry.uri === uri);
+  assert.equal(skill.frontmatter.name, "plain-ai-explainer");
+  assert.deepEqual((await modernRpc("skills/get", { uri })).result.skill, skill);
+  const { contents: [file] } = (await modernRpc("resources/read", { uri })).result;
+  const metadata = skill.resources.find((resource) => resource.uri === uri);
+  assert.equal(file.uri, uri);
+  assert.equal(Buffer.byteLength(file.text), metadata.size);
+  assert.equal(`sha256:${createHash("sha256").update(file.text).digest("hex")}`, metadata.digest);
+  const unknown = await modernRpc("skills/get", { uri: "skill://missing/SKILL.md" });
+  assert.equal(unknown.error.code, -32602);
+  const invalid = await rpc("skills/list", {}, { "MCP-Protocol-Version": revision, "Mcp-Method": "skills/list" });
+  assert.equal(invalid.status, 400);
+
+  for (const protocolVersion of ["2025-06-18", "2025-11-25"]) {
+    const legacy = await rpc("initialize", { protocolVersion, capabilities: {}, clientInfo });
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.result.protocolVersion, protocolVersion);
+    assert.deepEqual(legacy.result.capabilities.extensions[extension], { directoryRead: true });
+    const headers = { "MCP-Protocol-Version": protocolVersion };
+    assert.equal((await rpc("tools/list", {}, headers)).result.tools.length, 10);
+    assert.equal((await rpc("skills/list", {}, headers)).result.skills.length, catalogue.powers.length);
   }
 });
 
