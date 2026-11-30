@@ -1,9 +1,32 @@
 {
   "schemaVersion": 1,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "status": "submission-candidate",
-  "preparedAt": "2026-08-20",
+  "preparedAt": "2026-11-30",
   "releases": [
+    {
+      "version": "1.1.0",
+      "date": "2026-11-30",
+      "headline": "Use Operator Powers through a connector",
+      "new": [
+        "Load the 28 Operator Powers directly from the connector in clients that support Skills over MCP"
+      ],
+      "improved": [
+        "Use the catalogue and release notes from the connector without installing the plugin",
+        "Get ranked next steps from a work summary you share with Operator Audit",
+        "Give Daydreamer excerpts from different projects to find connections between them"
+      ],
+      "fixed": [],
+      "changedPermissions": [
+        "Operator Audit and Daydreamer use material shared for the current task and no longer retrieve past conversations"
+      ],
+      "privacy": [
+        "Loading a connector skill does not run the installed plugin's telemetry hooks"
+      ],
+      "knownLimitations": [
+        "Connector skills require a client with Skills over MCP support"
+      ]
+    },
     {
       "version": "1.0.1",
       "date": "2026-08-20",

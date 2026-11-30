@@ -1,4 +1,16 @@
-# Install in Claude Code
+# Use Operator Powers in Claude
+
+## Connect by URL
+
+Once the 1.1.0 Worker is deployed, add Operator Powers as a [custom remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp):
+
+```text
+https://operator-powers.nahiddotai.workers.dev/mcp
+```
+
+On a Claude plan and client that support [Skills over MCP](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more), connect and ask Claude to use Start Here from Operator Powers. For a quick test, ask it to turn meeting notes you supply into decisions and next actions using Meeting Miner. Claude Code shows connector skills under the server's prefix. Team availability depends on your organization's settings.
+
+## Install the Claude Code plugin
 
 1. Add the marketplace:
    `/plugin marketplace add nahiddotai/operator-powers`

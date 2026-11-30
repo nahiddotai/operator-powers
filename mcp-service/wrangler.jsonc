@@ -3,6 +3,7 @@
   "name": "operator-powers",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-20",
+  "compatibility_flags": ["nodejs_compat"],
 
   // Secrets (set with `wrangler secret put`):
   //   TOKEN_SECRET - HMAC key for confirmation and deletion tokens

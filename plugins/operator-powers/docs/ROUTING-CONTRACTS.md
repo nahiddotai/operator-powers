@@ -19,7 +19,7 @@ The catalogue can contain adjacent jobs without making them interchangeable. The
 | Content Repurposing / Instagram Carousel Maker | Several formats or a broad transformation are needed. | The user explicitly asks for one Instagram carousel. |
 | Content Repurposing / De-Slop | Format, channel, or asset structure changes. | Only writing style changes. |
 | Workflow and SOP Builder / AGENTS.md Setup | A repeated business process is being documented or automated. | The deliverable is an AI instruction file. |
-| Big Model Smell / Operator Audit | One supplied artifact, workflow, prompt, or system needs simplification. | Recent local work history is being reviewed with separate explicit approval. |
+| Big Model Smell / Operator Audit | One supplied artifact, workflow, prompt, or system needs simplification. | The user wants next steps from a summary they share of their recent work. |
 | Digital Product Launch Builder / Content Repurposing | A coordinated launch sequence, readiness gate, and measurement plan are needed. | Individual source material is being transformed into assets. |
 
 ## Universal rules

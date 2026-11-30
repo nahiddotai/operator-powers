@@ -25,7 +25,7 @@ The one rule that matters: **clients cache plugins by version number.** If the c
 4. **Deploy the update server** so the live catalogue matches what the marketplace serves:
 
    ```
-   cd mcp-service && npx wrangler deploy
+   cd mcp-service && npm run deploy
    ```
 
    A release where the server and the package disagree makes `whats-new` lie.

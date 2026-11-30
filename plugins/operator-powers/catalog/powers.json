@@ -25,7 +25,7 @@
       ],
       "skillPath": "./skills/find-a-power",
       "introducedIn": "1.0.0",
-      "skillVersion": "1.0.0",
+      "skillVersion": "1.1.0",
       "supportedClients": [
         "codex",
         "chatgpt-work",
@@ -67,7 +67,7 @@
       ],
       "skillPath": "./skills/give-feedback",
       "introducedIn": "1.0.0",
-      "skillVersion": "1.0.0",
+      "skillVersion": "1.1.0",
       "supportedClients": [
         "codex",
         "chatgpt-work",
@@ -106,7 +106,7 @@
       ],
       "skillPath": "./skills/request-a-power",
       "introducedIn": "1.0.0",
-      "skillVersion": "1.0.0",
+      "skillVersion": "1.1.0",
       "supportedClients": [
         "codex",
         "chatgpt-work",
@@ -144,7 +144,7 @@
       ],
       "skillPath": "./skills/start-here",
       "introducedIn": "1.0.0",
-      "skillVersion": "1.0.0",
+      "skillVersion": "1.1.0",
       "supportedClients": [
         "codex",
         "chatgpt-work",
@@ -180,7 +180,7 @@
       ],
       "skillPath": "./skills/whats-new",
       "introducedIn": "1.0.0",
-      "skillVersion": "1.0.0",
+      "skillVersion": "1.1.0",
       "supportedClients": [
         "codex",
         "chatgpt-work",
@@ -294,8 +294,8 @@
       "id": "operator-audit",
       "title": "Operator Audit",
       "type": "job",
-      "oneLineJob": "Audit your last two weeks and get your 5 highest-leverage next tasks.",
-      "description": "Reads your recent local conversation history in this client, maps where the time went and what stalled, and recommends 5 tailored tasks with first steps. Fully local.",
+      "oneLineJob": "Turn your own work summary into a ranked list of up to five next steps.",
+      "description": "Uses the work summary you share for the audit to identify what finished, stalled, or kept repeating and recommend what to do next.",
       "category": "Setup and Systems",
       "triggers": [
         "operator audit",
@@ -314,32 +314,31 @@
         "audit this code"
       ],
       "requiredInputs": [
-        "consent to read local conversation history"
+        "a work summary shared for this audit in the current conversation"
       ],
       "optionalInputs": [
-        "audit window (7-14 days)",
-        "which client to audit"
+        "audit window and upcoming commitments"
       ],
       "outputs": [
         "where the time went",
         "finished / stalled / repeated map",
-        "5 ranked tailored recommendations with first steps"
+        "up to five ranked recommendations with first steps"
       ],
       "skillPath": "./skills/operator-audit",
       "introducedIn": "1.0.0",
-      "skillVersion": "1.0.0",
+      "skillVersion": "1.1.0",
       "supportedClients": [
         "codex",
         "chatgpt-work",
         "claude-code"
       ],
       "permissions": {
-        "localReads": "local AI conversation history, audit window only",
-        "localWrites": "audit file only if requested",
+        "localReads": "none",
+        "localWrites": "none",
         "network": false,
         "externalWrites": false
       },
-      "privacy": "History is read locally and never leaves the machine."
+      "privacy": "The audit uses the summary supplied for this task. The skill keeps it in the conversation and sends nothing to Operator Powers."
     },
     {
       "id": "workflow-and-sop-builder",
@@ -502,7 +501,7 @@
       "title": "Daydreamer",
       "type": "job",
       "oneLineJob": "Find the non-obvious connections hiding across your own notes and work.",
-      "description": "Collides distant pieces of the material you point at (notes, documents, recent work), attacks each candidate connection for novelty, evidence, and usefulness, and presents only the survivors with quotes and a concrete next move each.",
+      "description": "Collides distant pieces of the material you share (notes, drafts, project summaries), attacks each candidate connection for novelty, evidence, and usefulness, and presents only the survivors with quotes and a concrete next move each.",
       "category": "Customer Growth and Insights",
       "triggers": [
         "daydream",
@@ -517,7 +516,7 @@
         "research this topic"
       ],
       "requiredInputs": [
-        "the folder, notes, or material to daydream over"
+        "notes, drafts, or project summaries shared for this task"
       ],
       "optionalInputs": [
         "where to save the resulting insights"
@@ -528,14 +527,14 @@
       ],
       "skillPath": "./skills/daydreamer",
       "introducedIn": "1.0.0",
-      "skillVersion": "1.0.0",
+      "skillVersion": "1.1.0",
       "supportedClients": [
         "codex",
         "chatgpt-work",
         "claude-code"
       ],
       "permissions": {
-        "localReads": "only the material you point at",
+        "localReads": "none",
         "localWrites": "an insights note, only where you ask",
         "network": false,
         "externalWrites": false

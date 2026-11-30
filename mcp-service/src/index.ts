@@ -1,8 +1,6 @@
 /**
- * operator_powers update server (MCP) service.
- * Cloudflare Worker, dependency-free implementation of the MCP Streamable HTTP
- * protocol subset this product needs: initialize, tools/list, tools/call,
- * resources/list, resources/read, ping.
+ * Operator Powers MCP service. A stateless Worker serves the tools and
+ * catalogue resources alongside Agent Skills bundled from this repository.
  *
  * Privacy invariants (see docs/PRIVACY.md and docs/MCP-SPEC.md):
  * - Read tools store nothing at application level.
@@ -10,8 +8,15 @@
  * - No IP addresses are stored; the rate-limit fingerprint is a daily-rotating hash.
  */
 
+import { env as workerEnv } from "cloudflare:workers";
+import { createMcpHandler } from "agents/mcp/server";
+import { fromJsonSchema, McpServer, ResourceNotFoundError, ResourceTemplate, type JsonSchemaType, type Tool } from "@modelcontextprotocol/server";
+import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills";
+import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
+
 import catalog from "./catalog.json";
 import releases from "./releases.json";
+import bundledSkillFiles from "./skill-files.generated.json";
 
 export interface Env {
   DB: D1Database;
@@ -22,7 +27,7 @@ export interface Env {
   OPENAI_APPS_CHALLENGE?: string; // portal-issued domain verification token
 }
 
-const PLUGIN_VERSION: string = (releases as any).version;
+const PLUGIN_VERSION = releases.version;
 const NOTE_MAX = 1000;
 const PAYLOAD_MAX_BYTES = 4096;
 const TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -267,7 +272,7 @@ async function deleteSubmission(env: Env, args: any): Promise<ToolResult> {
 
 // ---------- MCP tool + resource declarations ----------
 
-const TOOL_DEFS = [
+const TOOL_DEFS: Array<Pick<Tool, "name" | "title" | "description" | "annotations"> & { inputSchema: JsonSchemaType }> = [
   { name: "search_powers", title: "Search Operator Powers", description: "Search the current public Operator Powers catalogue. Returns ranked results with an installed-version caveat.", inputSchema: { type: "object", properties: { query: { type: "string" }, category: { type: "string" }, client: { type: "string" } }, required: ["query"] }, annotations: { title: "Search Operator Powers", readOnlyHint: true, openWorldHint: false, destructiveHint: false } },
   { name: "get_power", title: "Get Power Details", description: "Get public metadata for one power by id.", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, annotations: { title: "Get Power Details", readOnlyHint: true, openWorldHint: false, destructiveHint: false } },
   { name: "get_whats_new", title: "Get Operator Powers Updates", description: "List releases newer than the caller's installed version.", inputSchema: { type: "object", properties: { installedVersion: { type: "string" } }, required: ["installedVersion"] }, annotations: { title: "Get Operator Powers Updates", readOnlyHint: true, openWorldHint: false, destructiveHint: false } },
@@ -281,79 +286,72 @@ const TOOL_DEFS = [
 ];
 
 const RESOURCES = [
-  { uri: "nahiddotai://catalog/current", name: "Current public catalogue", mimeType: "application/json" },
-  { uri: "nahiddotai://releases/latest", name: "Latest release", mimeType: "application/json" },
-  { uri: "nahiddotai://status", name: "Service status", mimeType: "application/json" },
+  { uri: "nahiddotai://catalog/current", name: "Current public catalogue", value: catalog },
+  { uri: "nahiddotai://releases/latest", name: "Latest release", value: releases.releases[0] ?? {} },
+  { uri: "nahiddotai://status", name: "Service status", value: { service: "healthy", currentPluginVersion: PLUGIN_VERSION } },
 ];
+const JSON_MIME_TYPE = "application/json";
 
-function readResource(uri: string): string | null {
-  if (uri === "nahiddotai://catalog/current") return JSON.stringify(catalog);
-  if (uri === "nahiddotai://releases/latest") return JSON.stringify((releases as any).releases[0] ?? {});
-  if (uri === "nahiddotai://status") return JSON.stringify({ service: "healthy", currentPluginVersion: PLUGIN_VERSION });
-  const m = uri.match(/^nahiddotai:\/\/releases\/(.+)$/);
-  if (m) {
-    const r = (releases as any).releases.find((x: any) => x.version === m[1]);
-    return r ? JSON.stringify(r) : null;
+const schemaValidator = new CfWorkerJsonSchemaValidator();
+const TOOL_REGISTRATIONS = TOOL_DEFS.map(({ name, inputSchema, ...config }) => ({
+  name,
+  config: { ...config, inputSchema: fromJsonSchema(inputSchema, schemaValidator) },
+}));
+
+const skillFiles = memorySkillFiles(Object.fromEntries(
+  Object.entries(bundledSkillFiles as Record<string, string | { base64: string }>).map(([path, file]) => [
+    path,
+    typeof file === "string" ? file : Uint8Array.from(atob(file.base64), (byte) => byte.charCodeAt(0)),
+  ]),
+));
+let skills: Awaited<ReturnType<typeof SkillsExtension.load>> | undefined;
+
+async function callTool(env: Env, req: Request, name: string, args: unknown): Promise<ToolResult> {
+  const fp = await fingerprint(req, env);
+
+  if (Object.hasOwn(readTools, name) || name === "prepare_feedback" || name === "prepare_power_request") {
+    const allowed = await rateLimit(env, `reads:${fp}:${Math.floor(Date.now() / 60000)}`, READS_PER_MINUTE, 120);
+    if (!allowed) return err("Rate limited. Try again in a minute.");
+    if (name === "prepare_feedback") return prepare(env, "submit_feedback", args);
+    if (name === "prepare_power_request") return prepare(env, "submit_power_request", args);
+    return readTools[name](args);
   }
-  return null;
+
+  const allowed = await rateLimit(env, `writes:${fp}:${new Date().toISOString().slice(0, 10)}`, WRITES_PER_DAY, 86400);
+  if (!allowed) return err("Daily submission limit reached for this connection. Your text is safe to copy and retry tomorrow.");
+  if (name === "delete_my_submission") return deleteSubmission(env, args);
+  return submit(env, name, args, fp);
 }
 
-// ---------- JSON-RPC over Streamable HTTP ----------
+const mcp = createMcpHandler(async ({ requestInfo }) => {
+  const env = workerEnv as unknown as Env;
+  const server = new McpServer({ name: "operator_powers", version: PLUGIN_VERSION }, {
+    instructions: "Operator Powers provides Agent Skills and public catalogue, release, and install information. Submit feedback or requests only after the user approves the exact prepared payload.",
+  });
 
-function rpcResult(id: unknown, result: unknown) {
-  return { jsonrpc: "2.0", id, result };
-}
-function rpcError(id: unknown, code: number, message: string) {
-  return { jsonrpc: "2.0", id, error: { code, message } };
-}
-
-async function handleRpc(env: Env, req: Request, msg: any): Promise<object | null> {
-  const { id, method, params } = msg;
-  switch (method) {
-    case "initialize":
-      return rpcResult(id, {
-        protocolVersion: params?.protocolVersion ?? "2025-06-18",
-        capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: "operator_powers", version: PLUGIN_VERSION },
-        instructions: "Live catalogue, release, and install information for Operator Powers, plus explicitly approved feedback and requests. The installed plugin's native skills never require this server.",
-      });
-    case "notifications/initialized":
-      return null;
-    case "ping":
-      return rpcResult(id, {});
-    case "tools/list":
-      return rpcResult(id, { tools: TOOL_DEFS });
-    case "resources/list":
-      return rpcResult(id, { resources: RESOURCES });
-    case "resources/read": {
-      const text = readResource(String(params?.uri ?? ""));
-      if (text === null) return rpcError(id, -32602, "Unknown resource");
-      return rpcResult(id, { contents: [{ uri: params.uri, mimeType: "application/json", text }] });
-    }
-    case "tools/call": {
-      const name = String(params?.name ?? "");
-      const args = params?.arguments ?? {};
-      const fp = await fingerprint(req, env);
-      let result: ToolResult;
-      if (name in readTools || name.startsWith("prepare_")) {
-        const allowed = await rateLimit(env, `reads:${fp}:${Math.floor(Date.now() / 60000)}`, READS_PER_MINUTE, 120);
-        if (!allowed) result = err("Rate limited. Try again in a minute.");
-        else if (name in readTools) result = readTools[name](args);
-        else result = await prepare(env, name.replace("prepare_feedback", "submit_feedback").replace("prepare_power_request", "submit_power_request"), args);
-      } else if (name === "submit_feedback" || name === "submit_power_request" || name === "delete_my_submission") {
-        const allowed = await rateLimit(env, `writes:${fp}:${new Date().toISOString().slice(0, 10)}`, WRITES_PER_DAY, 86400);
-        if (!allowed) result = err("Daily submission limit reached for this connection. Your text is safe to copy and retry tomorrow.");
-        else if (name === "delete_my_submission") result = await deleteSubmission(env, args);
-        else result = await submit(env, name, args, fp);
-      } else {
-        return rpcError(id, -32602, `Unknown tool: ${name}`);
-      }
-      return rpcResult(id, result);
-    }
-    default:
-      return id === undefined ? null : rpcError(id, -32601, `Method not found: ${method}`);
+  for (const { name, config } of TOOL_REGISTRATIONS) {
+    server.registerTool(name, config, (args) => {
+      if (!requestInfo) return err("The tool requires an HTTP request.");
+      return callTool(env, requestInfo, name, args);
+    });
   }
-}
+  for (const { name, uri, value } of RESOURCES) {
+    server.registerResource(name, uri, { mimeType: JSON_MIME_TYPE }, () => ({
+      contents: [{ uri, mimeType: JSON_MIME_TYPE, text: JSON.stringify(value) }],
+    }));
+  }
+  server.registerResource("Operator Powers release", new ResourceTemplate("nahiddotai://releases/{version}", {
+    list: undefined,
+  }), { mimeType: JSON_MIME_TYPE }, (uri, { version }) => {
+    const release = releases.releases.find((entry) => entry.version === version);
+    if (!release) throw new ResourceNotFoundError(uri.href);
+    return { contents: [{ uri: uri.href, mimeType: JSON_MIME_TYPE, text: JSON.stringify(release) }] };
+  });
+
+  skills ??= await SkillsExtension.load(skillFiles, { strict: true });
+  skills.attach(server);
+  return server;
+}, { legacy: "stateless" });
 
 // ---------- anonymous usage metrics ----------
 // POST /t accepts one fixed-shape event and nothing else. No IPs stored;
@@ -560,7 +558,7 @@ load();
 </script></body></html>`;
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/.well-known/openai-apps-challenge" && req.method === "GET") {
       if (!env.OPENAI_APPS_CHALLENGE) return new Response("Not configured", { status: 404 });
@@ -578,18 +576,7 @@ export default {
       "x-frame-options": "DENY",
       "x-robots-tag": "noindex",
     } });
-    if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
-    if (req.method === "GET") return new Response(null, { status: 405 }); // no server-initiated stream
-    if (req.method !== "POST") return new Response(null, { status: 405 });
-    let body: any;
-    try {
-      body = await req.json();
-    } catch {
-      return Response.json(rpcError(null, -32700, "Parse error"), { status: 400 });
-    }
-    const messages = Array.isArray(body) ? body : [body];
-    const responses = (await Promise.all(messages.map((m) => handleRpc(env, req, m)))).filter((r) => r !== null);
-    if (responses.length === 0) return new Response(null, { status: 202 });
-    return Response.json(Array.isArray(body) ? responses : responses[0]);
+    if (url.pathname === "/mcp") return mcp(req, env, ctx);
+    return new Response("Not found", { status: 404 });
   },
-};
+} satisfies ExportedHandler<Env>;
