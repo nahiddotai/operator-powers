@@ -24,6 +24,8 @@ Metrics are on by default. To turn them off: ask your assistant to disable Opera
 
 ## What the update server receives
 
+When you use the connector, your client requests the skill list, skill identifiers, or file URIs to load the instructions. These requests do not run the installed plugin's telemetry hooks. Operator Audit uses the work summary you share for the current task and keeps it in the conversation.
+
 Only explicit tool arguments, in exactly these cases:
 
 - Live catalogue search: your search query.

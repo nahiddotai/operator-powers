@@ -6,8 +6,9 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "strict": true,
+    "skipLibCheck": true,
     "noEmit": true,
-    "types": ["@cloudflare/workers-types"]
+    "types": ["@cloudflare/workers-types", "node"]
   },
   "include": ["src"]
 }

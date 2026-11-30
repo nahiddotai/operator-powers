@@ -3,3 +3,5 @@ node_modules/
 mcp-service/.wrangler/
 .dev.vars
 mcp-service/.stats-key
+
+mcp-service/src/skill-files.generated.json

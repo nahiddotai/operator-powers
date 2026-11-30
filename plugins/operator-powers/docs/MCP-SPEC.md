@@ -1,6 +1,10 @@
-# Update Server (MCP) Specification
+# Operator Powers MCP Specification
 
 Server name: `operator_powers`. Endpoint: `POST /mcp` (MCP Streamable HTTP, stateless JSON-RPC). Health: `GET /health`. Source: `mcp-service/`.
+
+## Skills
+
+The same endpoint supports protocol revision `2026-07-28` and legacy stateless clients. The Skills extension advertises `io.modelcontextprotocol/skills` and serves `skills/list`, `skills/get`, and `resources/read`. Clients verify the bundled bytes against the digest and size in each skill's manifest. Catalogue and release resources are also available through their existing `nahiddotai://` URIs.
 
 ## Canonical URL rule
 
@@ -19,7 +23,7 @@ Write protocol (annotated non-read-only):
 
 ## Confirmation tokens
 
-`{action}.{expiresAtISO}.{hmacSha256(TOKEN_SECRET, action|payloadHash|expiresAt)}`. TTL 10 minutes. TOKEN_SECRET lives only in Worker secrets (generate with `openssl rand -hex 32`). Rotation: change the secret; in-flight preparations fail closed and simply require re-preparation.
+`{action}.{expiresEpochMs}.{hmacSha256(TOKEN_SECRET, action|payloadHash|expiresEpochMs)}`. TTL 10 minutes. TOKEN_SECRET lives only in Worker secrets (generate with `openssl rand -hex 32`). Rotation: change the secret; in-flight preparations fail closed and simply require re-preparation.
 
 ## Hard input limits (design requirements, not just tests)
 
@@ -41,13 +45,6 @@ Per daily-rotating fingerprint (truncated IP + coarse UA + date, hashed; never s
 
 `WRITES_ENABLED` var: setting to "false" disables all write tools while read tools stay up.
 
-## Deploy runbook
+## Build and validation
 
-1. `cd mcp-service && npm install`
-2. `npx wrangler d1 create operator-powers` then paste the id into wrangler.toml
-3. `npx wrangler d1 execute operator-powers --file=schema.sql --remote`
-4. `npx wrangler kv namespace create RATE_KV` then paste the id into wrangler.toml
-5. `openssl rand -hex 32 | npx wrangler secret put TOKEN_SECRET`
-6. `npx wrangler deploy` and note the workers.dev URL
-7. Put `https://<worker-url>/mcp` into `plugins/operator-powers/.mcp.json`
-8. Contract-check: initialize, tools/list (10 tools, correct annotations), a search call, the full prepare -> submit -> delete flow, an expired/altered-payload rejection, and `GET /health`.
+See the [Worker README](../../../mcp-service/README.md) for packaging, local integration tests, and deployment.

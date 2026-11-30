@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 - Skills through the Operator Powers connector
+
+Prepared: 2026-11-30.
+
+- All 28 skills load directly from the connector in clients that support Skills over MCP.
+- Onboarding, search, requests, and release notes work in a connector-only session.
+- Operator Audit uses a work summary the user shares for the audit. Daydreamer uses excerpts the user chooses to share for the task.
+
 ## 1.0.1 - Codex Skill telemetry correction
 
 Released: 2026-08-20.
