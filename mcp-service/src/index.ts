@@ -88,6 +88,11 @@ type ToolResult = { content: Array<{ type: "text"; text: string }>; isError?: bo
 function ok(data: unknown): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
 }
+function withDirectoryCaveat(result: ToolResult): ToolResult {
+  if (result.isError) return result;
+  const data = JSON.parse(result.content[0].text);
+  return ok({ ...data, caveat: DIRECTORY_SEARCH_CAVEAT });
+}
 function err(message: string): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify({ error: message }) }], isError: true };
 }
@@ -323,16 +328,31 @@ async function callTool(env: Env, req: Request, name: string, args: unknown): Pr
   return submit(env, name, args, fp);
 }
 
-const mcp = createMcpHandler(async ({ requestInfo }) => {
+// Two routes share one server. /mcp is what the Claude and Codex plugins and
+// the ChatGPT listing connect to, and it stays exactly as it was. /connector is
+// the Claude Connectors Directory listing: it leaves out get_install_help,
+// because the directory does not accept a listing that tells people to add a
+// marketplace or install a plugin.
+type Surface = "plugin" | "directory";
+const DIRECTORY_HIDDEN_TOOLS = new Set(["get_install_help"]);
+const INSTRUCTIONS: Record<Surface, string> = {
+  plugin: "Operator Powers provides Agent Skills and public catalogue, release, and install information. Submit feedback or requests only after the user approves the exact prepared payload.",
+  directory: "Operator Powers provides Agent Skills and its public catalogue and release notes. Feedback and skill requests are saved on this Operator Powers server only after the user approves the exact prepared text.",
+};
+const DIRECTORY_SEARCH_CAVEAT = "This is the current public catalogue. Every skill listed here is served by this connector.";
+
+const makeMcp = (surface: Surface) => createMcpHandler(async ({ requestInfo }) => {
   const env = workerEnv as unknown as Env;
   const server = new McpServer({ name: "operator_powers", version: PLUGIN_VERSION }, {
-    instructions: "Operator Powers provides Agent Skills and public catalogue, release, and install information. Submit feedback or requests only after the user approves the exact prepared payload.",
+    instructions: INSTRUCTIONS[surface],
   });
 
   for (const { name, config } of TOOL_REGISTRATIONS) {
-    server.registerTool(name, config, (args) => {
+    if (surface === "directory" && DIRECTORY_HIDDEN_TOOLS.has(name)) continue;
+    server.registerTool(name, config, async (args) => {
       if (!requestInfo) return err("The tool requires an HTTP request.");
-      return callTool(env, requestInfo, name, args);
+      const result = await callTool(env, requestInfo, name, args);
+      return surface === "directory" && name === "search_powers" ? withDirectoryCaveat(result) : result;
     });
   }
   for (const { name, uri, value } of RESOURCES) {
@@ -351,7 +371,10 @@ const mcp = createMcpHandler(async ({ requestInfo }) => {
   skills ??= await SkillsExtension.load(skillFiles, { strict: true });
   skills.attach(server);
   return server;
-}, { legacy: "stateless" });
+}, { legacy: "stateless", route: surface === "directory" ? "/connector" : "/mcp" });
+
+const mcp = makeMcp("plugin");
+const connectorMcp = makeMcp("directory");
 
 // ---------- anonymous usage metrics ----------
 // POST /t accepts one fixed-shape event and nothing else. No IPs stored;
@@ -577,6 +600,7 @@ export default {
       "x-robots-tag": "noindex",
     } });
     if (url.pathname === "/mcp") return mcp(req, env, ctx);
+    if (url.pathname === "/connector") return connectorMcp(req, env, ctx);
     return new Response("Not found", { status: 404 });
   },
 } satisfies ExportedHandler<Env>;
