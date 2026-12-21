@@ -50,9 +50,9 @@ function runWorker(writesEnabled = "true") {
   }));
 }
 
-async function connect(runtime, versionNegotiation = { mode: { pin: "2026-07-28" } }) {
+async function connect(runtime, versionNegotiation = { mode: { pin: "2026-07-28" } }, endpoint = url) {
   const client = new Client({ name: "operator-powers-tests", version: "1.0.0" }, { versionNegotiation });
-  const transport = new StreamableHTTPClientTransport(url, {
+  const transport = new StreamableHTTPClientTransport(endpoint, {
     fetch: (input, init) => runtime.dispatchFetch(input, init),
   });
   await client.connect(transport);
@@ -273,6 +273,35 @@ test("the 2025 client keeps its tool names, approval annotations, and catalogue 
   assert.deepEqual(JSON.parse(catalogueResource.text), catalogue);
   const { contents: [historicRelease] } = await legacy.readResource({ uri: "nahiddotai://releases/1.0.1" });
   assert.equal(JSON.parse(historicRelease.text).version, "1.0.1");
+});
+
+test("the directory connector route serves the same skills without install help", async (t) => {
+  const directory = await connect(worker, undefined, new URL("http://localhost/connector"));
+  const legacyDirectory = await connect(worker, { mode: "legacy" }, new URL("http://localhost/connector"));
+  t.after(() => Promise.all([directory.close(), legacyDirectory.close()]));
+
+  const { tools } = await legacyDirectory.listTools();
+  assert.deepEqual(tools.map(({ name }) => name).sort(), [
+    "delete_my_submission", "get_power", "get_product_status", "get_whats_new",
+    "prepare_feedback", "prepare_power_request", "search_powers", "submit_feedback", "submit_power_request",
+  ]);
+  assert.deepEqual((await directory.listTools()).tools, tools);
+  await assert.rejects(legacyDirectory.callTool({ name: "get_install_help", arguments: { client: "claude-code" } }), /not found/);
+  assert.doesNotMatch(legacyDirectory.getInstructions() ?? "", /install/i);
+
+  const search = await call(legacyDirectory, "search_powers", { query: "meeting miner" });
+  assert.equal(search.results[0].id, "meeting-miner");
+  assert.doesNotMatch(search.caveat, /plugin|install/i);
+
+  const skills = new SkillsClient(directory);
+  const skill = await skills.get("skill://meeting-miner/SKILL.md");
+  assert.ok(skill);
+
+  // The plugin route is unchanged.
+  const plugin = await connect(worker, { mode: "legacy" });
+  t.after(() => plugin.close());
+  assert.ok((await plugin.listTools()).tools.some(({ name }) => name === "get_install_help"));
+  assert.match((await call(plugin, "search_powers", { query: "meeting miner" })).caveat, /plugin update/);
 });
 
 test("feedback and requests require a matching approval payload, persist in D1, and can be deleted", async () => {
